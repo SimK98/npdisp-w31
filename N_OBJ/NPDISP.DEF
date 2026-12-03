@@ -66,3 +66,4 @@ IMPORTS
 	GetPrivateProfileString	= KERNEL.128
 	AllocCSToDSAlias		= KERNEL.170
 	GetExePtr			= KERNEL.133
+	GetVersion			= KERNEL.3

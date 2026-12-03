@@ -11,6 +11,7 @@ VDD_GET_DISPLAY_CONFIG = 85h
 externFP  GetPrivateProfileString
 externFP  GetPrivateProfileInt
 externFP  GetExePtr
+externFP  GetVersion
 
 sBegin	Data
 
@@ -65,6 +66,7 @@ g_cfgLoaded     db  0
 
 PUBLIC g_isWin9x
 g_isWin9x       db  0
+g_isWin30       db  0
 
 ; Win9xのDCIから参照できるVRAM用プロテクトモードセレクタ。
 PUBLIC npdisp_vramSelector
@@ -177,14 +179,25 @@ cBegin
 	;push	_TEXT
 	;call	GlobalSmartPageLock
 
+	; Win3.0判定
+	mov		g_isWin30,0
+	call	GetVersion
+	cmp		ax,0003h
+	jne		.WinVersionDone
+	mov		g_isWin30,1
+.WinVersionDone:
+
 	mov		ax,1600h
 	int		2fh
 	test	al, 7fh
-	jnz		.is_EM_Win 
+	jnz		.is_EM_Win
 	mov		g_isStdMode,1
 	jmp		.NoVDDApi
-	
+
 .is_EM_Win:
+	; Win3.0ではWin9x用VDDの検出をしない
+	cmp		g_isWin30,0
+	jne		.NoVDDApi
 	mov     ax,1684h ; INT 2Fh GET DEVICE API ENTRY POINT
 	mov     bx,VDD ; VDDのVxD ID
 	int     2fh ; VDDのAPI Entry Point
@@ -477,8 +490,8 @@ SendNPDispInitialize proc far
 	mov npdisp_request.npdr_init_height, ax
 	mov ax, g_bpp
 	mov npdisp_request.npdr_init_bpp, ax
-	xor ax, ax
 	mov al, g_isWin9x
+	mov ah, g_isWin30
 	mov npdisp_request.npdr_init_win9x, ax
     mov WORD PTR npdisp_request.npdr_init_bmpinfo, OFFSET npdisp_bmpinfo
     mov WORD PTR npdisp_request.npdr_init_bmpinfo+2, SEG npdisp_bmpinfo
