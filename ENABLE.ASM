@@ -10,6 +10,7 @@ externFP hook_int_2Fh
 externFP unhook_int_2Fh
 
 externFP SendNPDispInitialize
+externFP SendNPDispGDIPatch
 EXTRN npdisp_ddSetInfo:DWORD
 EXTRN npdisp_ddHalInfo:BYTE
 
@@ -94,6 +95,7 @@ cBegin
 		je .cfgloaded
 		call far ptr SendNPDispInitialize
 .cfgloaded:
+		call far ptr SendNPDispGDIPatch
 
 ; NPDISP_REQUEST_Enable struc
 ; npdr_enable_version         dw ?

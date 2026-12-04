@@ -1,3 +1,5 @@
+.286p
+
 .xlist
 include WINDEFS.INC
 include CMACROS.INC
@@ -12,6 +14,13 @@ externFP  GetPrivateProfileString
 externFP  GetPrivateProfileInt
 externFP  GetExePtr
 externFP  GetVersion
+externFP  GetModuleHandle
+externFP  GetProcAddress
+externFP  LockSegment
+externFP  UnlockSegment
+externFP  GetModuleFileName
+externFP  LoadLibrary
+externFP  FreeLibrary
 
 sBegin	Data
 
@@ -67,6 +76,16 @@ g_cfgLoaded     db  0
 PUBLIC g_isWin9x
 g_isWin9x       db  0
 g_isWin30       db  0
+g_gdiPatchState db 0
+g_gdiDeleteAddr dd 0
+g_gdiPatternAddr dd 0
+g_gdiModuleName db "GDI",0
+g_gdiPatchPin dw 0
+g_gdiPatchModule dw 0
+g_gdiPatchStep dw 0
+g_gdiPatchValue dw 0
+g_gdiPatchLoadedModule dw 0
+g_gdiPatchPath db 260 dup(0)
 
 ; Win9xのDCIから参照できるVRAM用プロテクトモードセレクタ。
 PUBLIC npdisp_vramSelector
@@ -342,6 +361,293 @@ cBegin <nogen>
     pop  bp
     ret  4
 cEnd <nogen>
+
+
+; GDIのエクスポートからコードセレクタを得る。
+; 成功後はGDI破棄までセグメントをロックしたままにする。
+public SendNPDispGDIPatch
+SendNPDispGDIPatch proc far
+    pushf
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push ds
+    push es
+    cmp g_gdiPatchState, 0
+    je .startPatch
+    jmp .patchDone
+.startPatch:
+    mov g_gdiPatchState, 1          ; 再入防止
+    xor bx,bx
+    call GdiPatchCommand
+    cmp ax,NPDISP_GDIPATCH_CAPABLE
+    je .getModule
+    jmp .patchDone                  ; 非対応の旧ホストならなにもしない
+.getModule:
+    mov g_gdiPatchStep,0101h
+    mov g_gdiPatchModule,0
+    mov g_gdiPatchLoadedModule,0
+    push ds
+    push OFFSET g_gdiModuleName
+    call GetModuleHandle
+    mov g_gdiPatchValue,ax
+    or ax,ax
+    jnz .getDelete
+    jmp .patchRetry
+.getDelete:
+    mov si,ax
+    mov g_gdiPatchStep,0102h
+    push si
+    push 0
+    push 69                        ; GDI.DeleteObject
+    call GetProcAddress
+    mov g_gdiPatchValue,dx
+    or dx,dx
+    jnz .patchCheck1
+    jmp .patchRetry
+.patchCheck1:
+    mov WORD PTR g_gdiDeleteAddr,ax
+    mov WORD PTR g_gdiDeleteAddr+2,dx
+    mov g_gdiPatchStep,0103h
+    push dx
+    call LockSegment
+    mov g_gdiPatchValue,ax
+    or ax,ax
+    jnz .patchCheck2
+    jmp .patchRetry
+.patchCheck2:
+    ; Win3.0ではDDB非対応のため内部DDB生成リーク修正不要
+    cmp g_isWin30,0
+    je .getPattern
+    mov WORD PTR g_gdiPatternAddr,0
+    mov WORD PTR g_gdiPatternAddr+2,0
+    jmp .patchCheck5
+.getPattern:
+    mov g_gdiPatchStep,0104h
+    push si
+    push 0
+    push 60                        ; GDI.CreatePatternBrush
+    call GetProcAddress
+    mov g_gdiPatchValue,dx
+    or dx,dx
+    jnz .patchCheck3
+    jmp .unlockMain
+.patchCheck3:
+    mov WORD PTR g_gdiPatternAddr,ax
+    mov WORD PTR g_gdiPatternAddr+2,dx
+    mov g_gdiPatchStep,0105h
+    cmp dx,WORD PTR g_gdiDeleteAddr+2
+    jne .patchCheck4
+    jmp .unlockMain
+.patchCheck4:
+    mov g_gdiPatchStep,0106h
+    push dx
+    call LockSegment
+    mov g_gdiPatchValue,ax
+    or ax,ax
+    jnz .patchCheck5
+    jmp .unlockMain
+.patchCheck5:
+    ; GetExePtrでNEモジュールハンドルを取得して比較
+    mov g_gdiPatchStep,0107h
+    push npdisp_ddHInstance
+    call GetExePtr
+    mov g_gdiPatchValue,ax
+    or ax,ax
+    jnz .getSelfPath
+    jmp .unlockPattern
+.getSelfPath:
+    mov g_gdiPatchModule,ax
+    mov g_gdiPatchStep,0108h
+    push ax
+    push ds
+    push OFFSET g_gdiPatchPath
+    push 260
+    call GetModuleFileName
+    mov g_gdiPatchValue,ax
+    or ax,ax
+    jnz .patchCheck9
+    jmp .unlockPattern
+.patchCheck9:
+    mov g_gdiPatchStep,0109h
+    cmp ax,259
+    jb .patchCheck10
+    jmp .unlockPattern
+.patchCheck10:
+    mov g_gdiPatchStep,010Ah
+    push ds
+    push OFFSET g_gdiPatchPath
+    call LoadLibrary
+    mov g_gdiPatchValue,ax
+    cmp ax,32
+    ja .patchCheck11
+    jmp .unlockPattern
+.patchCheck11:
+    mov g_gdiPatchPin,ax
+    mov g_gdiPatchStep,010Bh
+    push ax
+    call GetExePtr
+    mov g_gdiPatchValue,ax
+    mov g_gdiPatchLoadedModule,ax
+    cmp ax,g_gdiPatchModule
+    je .applyPatch
+    jmp .releasePin
+.applyPatch:
+    ; スワップされているページをゲスト自身の読み出しで常駐させる
+    mov g_gdiPatchStep,010Ch
+    mov ax,WORD PTR g_gdiDeleteAddr+2
+    call GdiPatchTouchCode
+    mov g_gdiPatchValue,ax
+    or ax,ax
+    jnz .patchCheck6
+    jmp .releasePin
+.patchCheck6:
+    cmp WORD PTR g_gdiPatternAddr+2,0
+    jne .touchPattern
+    jmp .patchCheck7
+.touchPattern:
+    mov g_gdiPatchStep,010Dh
+    mov ax,WORD PTR g_gdiPatternAddr+2
+    call GdiPatchTouchCode
+    mov g_gdiPatchValue,ax
+    or ax,ax
+    jnz .patchCheck7
+    jmp .releasePin
+.patchCheck7:
+    ; 補助コード領域も常駐させる
+    mov g_gdiPatchStep,010Eh
+    mov ax,cs
+    call GdiPatchTouchCode
+    mov g_gdiPatchValue,ax
+    or ax,ax
+    jnz .patchCheck8
+    jmp .releasePin
+.patchCheck8:
+    mov bx,1
+    call GdiPatchCommand
+    ; 応答の成否によらずセグメントロックと参照は保持しておく
+    jmp short .patchDone
+.releasePin:
+    push g_gdiPatchPin
+    call FreeLibrary
+    mov g_gdiPatchPin,0
+.unlockPattern:
+    cmp WORD PTR g_gdiPatternAddr+2,0
+    je .unlockMain
+    push WORD PTR g_gdiPatternAddr+2
+    call UnlockSegment
+.unlockMain:
+    push WORD PTR g_gdiDeleteAddr+2
+    call UnlockSegment
+.patchRetry:
+    ; 対応ホストに準備失敗の段階とAPIの戻り値を通知する
+    mov bx,g_gdiPatchStep
+    call GdiPatchCommand
+    mov g_gdiPatchState,0          ; 再入防止解除
+.patchDone:
+    pop es
+    pop ds
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    popf
+    retf
+SendNPDispGDIPatch endp
+
+; AX=コードセレクタ、AX=1なら読出し成功　非コードや非presentは拒否
+GdiPatchTouchCode proc near
+    push es
+    push bx
+    push cx
+    lar bx,ax
+    jnz .touchFail
+    and bx,09a00h
+    cmp bx,09a00h
+    jne .touchFail
+    lsl cx,ax
+    jnz .touchFail
+    mov es,ax
+    xor bx,bx
+.touchPage:
+    mov al,es:[bx]
+    add bx,1000h
+    jc .touchLast
+    cmp bx,cx
+    jbe .touchPage
+.touchLast:
+    mov bx,cx
+    mov al,es:[bx]
+    mov ax,1
+    jmp short .touchEnd
+.touchFail:
+    xor ax,ax
+.touchEnd:
+    pop cx
+    pop bx
+    pop es
+    ret
+GdiPatchTouchCode endp
+
+; BX=0:機能照会、BX=1:適用要求、0101h～010Eh:準備失敗。AX=ホストからの応答
+GdiPatchCommand proc near
+    EnterCrit
+    mov WORD PTR npdisp_request,NPDISP_VERSION
+    mov WORD PTR npdisp_request+2,NPDISP_FUNCORDER_GDIPATCH
+    mov WORD PTR npdisp_request+4,0
+    mov WORD PTR npdisp_request+6,bx
+    mov ax,WORD PTR g_gdiDeleteAddr
+    mov WORD PTR npdisp_request+8,ax
+    mov ax,WORD PTR g_gdiDeleteAddr+2
+    mov WORD PTR npdisp_request+10,ax
+    mov ax,WORD PTR g_gdiPatternAddr
+    mov WORD PTR npdisp_request+12,ax
+    mov ax,WORD PTR g_gdiPatternAddr+2
+    mov WORD PTR npdisp_request+14,ax
+    mov ax,OFFSET GdiBrushNotifySlot
+    mov WORD PTR npdisp_request+16,ax
+    mov ax,cs
+    mov WORD PTR npdisp_request+18,ax
+    mov ax,g_gdiPatchValue
+    mov WORD PTR npdisp_request+20,ax
+    mov ax,npdisp_ddHInstance
+    mov WORD PTR npdisp_request+22,ax
+    mov ax,g_gdiPatchModule
+    mov WORD PTR npdisp_request+24,ax
+    mov ax,g_gdiPatchLoadedModule
+    mov WORD PTR npdisp_request+26,ax
+    mov dx,07e8h
+    mov ax,OFFSET npdisp_request
+    out dx,al
+    mov al,ah
+    out dx,al
+    mov ax,SEG npdisp_request
+    out dx,al
+    mov al,ah
+    out dx,al
+    mov dx,07e9h
+    mov al,'N'
+    out dx,al
+    mov al,'P'
+    out dx,al
+    mov al,'2'
+    out dx,al
+    mov al,'1'
+    out dx,al
+    LeaveCrit
+    mov ax,WORD PTR npdisp_request+4
+    ret
+GdiPatchCommand endp
+
+; ホストがパッチ補助コードを書き込む予約領域
+ALIGN 16
+GdiBrushNotifySlot label byte
+    db 256 dup(0cch)
 
 public	SendNPDispInitialize
 SendNPDispInitialize proc far
