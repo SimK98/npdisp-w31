@@ -438,11 +438,9 @@ SendNPDispGDIPatch proc far
 .patchCheck3:
     mov WORD PTR g_gdiPatternAddr,ax
     mov WORD PTR g_gdiPatternAddr+2,dx
-    mov g_gdiPatchStep,0105h
+    ; 同じセレクタなら既にロック済みなのでそのまま進む
     cmp dx,WORD PTR g_gdiDeleteAddr+2
-    jne .patchCheck4
-    jmp .unlockMain
-.patchCheck4:
+    je .patchCheck5
     mov g_gdiPatchStep,0106h
     push dx
     call LockSegment
@@ -505,12 +503,13 @@ SendNPDispGDIPatch proc far
     jnz .patchCheck6
     jmp .releasePin
 .patchCheck6:
-    cmp WORD PTR g_gdiPatternAddr+2,0
-    jne .touchPattern
-    jmp .patchCheck7
-.touchPattern:
-    mov g_gdiPatchStep,010Dh
     mov ax,WORD PTR g_gdiPatternAddr+2
+    or ax,ax
+    je .patchCheck7
+    ; 同じセレクタなら常駐確認も済んでいる
+    cmp ax,WORD PTR g_gdiDeleteAddr+2
+    je .patchCheck7
+    mov g_gdiPatchStep,010Dh
     call GdiPatchTouchCode
     mov g_gdiPatchValue,ax
     or ax,ax
@@ -535,9 +534,13 @@ SendNPDispGDIPatch proc far
     call FreeLibrary
     mov g_gdiPatchPin,0
 .unlockPattern:
-    cmp WORD PTR g_gdiPatternAddr+2,0
+    mov ax,WORD PTR g_gdiPatternAddr+2
+    or ax,ax
     je .unlockMain
-    push WORD PTR g_gdiPatternAddr+2
+    ; 同じセレクタを二重にアンロックしない
+    cmp ax,WORD PTR g_gdiDeleteAddr+2
+    je .unlockMain
+    push ax
     call UnlockSegment
 .unlockMain:
     push WORD PTR g_gdiDeleteAddr+2
