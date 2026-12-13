@@ -1,6 +1,5 @@
 .xlist
 include CMACROS.INC
-include WINDEFS.INC
 include NPDISP.INC
 .list
 

@@ -1,7 +1,6 @@
 .286p
 
 .xlist
-include WINDEFS.INC
 include CMACROS.INC
 include NPDISP.INC
 .list
