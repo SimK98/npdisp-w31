@@ -8,6 +8,7 @@ O         = N_OBJ
 RES12DIR  = ..\12_RES
 RES16DIR  = ..\16_RES
 RESFILE   = $(RES12DIR)\12_RES.res
+RESFILE30 = $(RES16DIR)\16_RES.res
 
 MOPT      = -ML -W2 -T
 RCOPT     = -DDBCS -DJAPAN
@@ -28,14 +29,17 @@ OBJ = $(OBJ1) $(OBJ2) $(OBJ3) $(OBJ4) $(OBJ5)
 RESBIN12 = $(RES12DIR)\config.bin $(RES12DIR)\clrtable.bin $(RES12DIR)\fonts.bin
 RESBIN16 = $(RES16DIR)\config.bin $(RES16DIR)\fonts.bin
 
-all: res $(NAME).drv
+all: res $(NAME).drv win30\$(NAME).drv
 
-res: $(RES12DIR)\$(NAME).mrk
+res: $(RES12DIR)\display.rcv
+
+$(RES12DIR)\display.rcv: $(NAME).rcv $(RES12DIR)\$(NAME).mrk
 	copy $(NAME).rcv $(RES12DIR)\display.rcv
 
 $(RES12DIR)\$(NAME).mrk:
 	del $(RES12DIR)\*.mrk
 	del $(RES12DIR)\*.res
+	-del $(RES16DIR)\*.res
 	echo $(NAME) > $(RES12DIR)\$(NAME).mrk
 
 # .asm -> .obj
@@ -101,9 +105,18 @@ sdib.obj: ..\sdib.asm ..\npdisp.inc
 	$(ASM) ..\$*,$@;
 
 
-$(RES12DIR)\12_RES.res: $(RES12DIR)\12_RES.rc $(RES12DIR)\*.bmp $(RES16DIR)\*.bmp $(NAME).rcv
+$(RES12DIR)\12_RES.res: $(RES12DIR)\12_RES.rc $(RES12DIR)\12_res.h \
+	$(RES12DIR)\*.bmp $(RES12DIR)\*.cur $(RES12DIR)\*.ico \
+	$(RES16DIR)\*.bmp $(RESBIN12) $(RESBIN16) $(RES12DIR)\display.rcv
 	cd $(RES12DIR)
 	RC $(RCOPT) -r 12_RES.rc 12_RES.res
+	cd ..\$(O)
+
+$(RES16DIR)\16_RES.res: $(RES16DIR)\16_RES.rc $(RES12DIR)\12_res.h \
+	$(RES16DIR)\*.bmp $(RES16DIR)\*.cur $(RES16DIR)\*.ico \
+	$(RESBIN12) $(RES12DIR)\display.rcv
+	cd $(RES16DIR)
+	RC $(RCOPT) -r 16_RES.rc 16_RES.res
 	cd ..\$(O)
 
 $(NAME).drv: $(NAME).def $(OBJ) $(RESFILE)
@@ -124,6 +137,21 @@ $(NAME).def
 	-del $(NAME).sym
 	rename display.sym $(NAME).sym
 
+win30\$(NAME).drv: $(NAME).def $(OBJ) $(RESFILE30)
+	if not exist win30\nul mkdir win30
+	$(LINK) @<<
+$(OBJ1)+
+$(OBJ2)+
+$(OBJ3)+
+$(OBJ4)+
+$(OBJ5)
+win30\$(NAME).drv
+win30\$(NAME).map
+libw
+$(NAME).def
+<<
+	rc -b -30 $(RESFILE30) win30\$(NAME).drv
+
 clean:
 	-del *.obj
 	-del *.exe
@@ -131,14 +159,15 @@ clean:
 	-del $(NAME).map
 	-del $(NAME).sym
 	-del display.map
+	-del win30\$(NAME).drv
+	-del win30\$(NAME).map
 
 	-del $(RES12DIR)\*.obj
 	-del $(RES12DIR)\*.exe
-	-del $(RES12DIR)\*.bin
 	-del $(RES12DIR)\*.res
 	-del $(RES12DIR)\*.mrk
 	-del $(RES12DIR)\display.rcv
 
 	-del $(RES16DIR)\*.obj
 	-del $(RES16DIR)\*.exe
-	-del $(RES16DIR)\*.bin
+	-del $(RES16DIR)\*.res

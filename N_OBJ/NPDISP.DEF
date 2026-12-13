@@ -65,3 +65,12 @@ IMPORTS
 	GetPrivateProfileInt	= KERNEL.127
 	GetPrivateProfileString	= KERNEL.128
 	AllocCSToDSAlias		= KERNEL.170
+	GetExePtr			= KERNEL.133
+	GetVersion			= KERNEL.3
+	GetModuleHandle		= KERNEL.47
+	GetProcAddress		= KERNEL.50
+	LockSegment		= KERNEL.23
+	UnlockSegment		= KERNEL.24
+	GetModuleFileName	= KERNEL.49
+	LoadLibrary		= KERNEL.95
+	FreeLibrary		= KERNEL.96

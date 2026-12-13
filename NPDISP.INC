@@ -1,17 +1,40 @@
 
-NPDISP_VERSION = 5
+NPDISP_VERSION = 16
 NPDISP_VRAMADDR_H = 0c000h
 NPDISP_VRAMADDR_L = 00000h
-NPDISP_VRAMSIZE_H = 00400h
+NPDISP_VRAMSIZE_H = 01000h
 NPDISP_VRAMSIZE_L = 00000h
 
-; DDKヘッダがないときの仮代替 
-; EnterCrit   MACRO
-;     pushf
-;     cli
-; ENDM
-; 
-; LeaveCrit   MACRO
-;     sti
-;     popf
-; ENDM
+; Win9x DirectDraw HAL登録で使用するDCICOMMAND値。
+NPDISP_DCICOMMAND = 0c03h
+NPDISP_DD_VERSION = 0200h
+NPDISP_DDCREATEDRIVEROBJECT = 10
+NPDISP_DDGET32BITDRIVERNAME = 11
+NPDISP_DDNEWCALLBACKFNS = 12
+NPDISP_DDVERSIONINFO = 13
+NPDISP_DDHALINFO_LPPDEVICE = 440
+NPDISP_DDHALINFO_HINSTANCE = 444
+NPDISP_FUNCORDER_DD32_SETCOLORKEY = 0fe29h
+
+; クリティカルセクション代替品 
+EnterCrit MACRO
+    pushf
+    cli
+ENDM
+
+LeaveCrit MACRO
+    LOCAL restore_flags
+    push bp
+    mov bp, sp
+    test byte ptr [bp+3], 02h
+    jz restore_flags
+    sti
+restore_flags:
+    pop bp
+    popf
+ENDM
+
+; GDIパッチ要求
+NPDISP_FUNCORDER_GDIPATCH = 0fffbh
+NPDISP_GDIPATCH_CAPABLE = 4751h
+NPDISP_GDIPATCH_APPLIED = 4717h
