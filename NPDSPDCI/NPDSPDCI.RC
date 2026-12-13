@@ -17,7 +17,7 @@ BEGIN
             VALUE "FileVersion",      "0.15.0.0\0"
             VALUE "InternalName",     "NPDSPDCI\0"
             VALUE "LegalCopyright",  "ÇÀÇ±Ç≥ÇÒäJî≠ÇøÅ[Çﬁ", "\0"
-            VALUE "OriginalFilename", "NPDSPCFG.EXE\0"
+            VALUE "OriginalFilename", "NPDSPDCI.EXE\0"
             VALUE "ProductName",      "Neko Project II DCI Utility\0"
             VALUE "ProductVersion",   "0.15.0.0\0"
         END
